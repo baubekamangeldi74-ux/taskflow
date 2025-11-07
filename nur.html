@@ -1,0 +1,855 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>TaskFlow — a smart planner for managing daily goals, deadlines, and progress</title>
+
+    <!--
+        TaskFlow - Single-file implementation
+        - Modern responsive UI with soft animations
+        - Tasks persisted in localStorage
+        - Add / Edit / Delete / Complete tasks
+        - Filters: All / Pending / Completed
+        - Progress tracker
+        - Small calendar + upcoming timeline
+    -->
+
+    <style>
+        /* === Color palette & base styles (productive & calm vibes) === */
+        :root{
+            --bg:#f6fbff;
+            --card:#ffffff;
+            --muted:#9aa7b2;
+            --primary:#60a5f8; /* light blue */
+            --accent:#2dd4bf; /* teal accent */
+            --success:#10b981;
+            --danger:#ef4444;
+            --glass: rgba(255,255,255,0.6);
+            --radius:12px;
+            --shadow: 0 6px 18px rgba(35,60,80,0.08);
+            --glass-shadow: 0 4px 14px rgba(35,60,80,0.06);
+            font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+        }
+        *{box-sizing:border-box}
+        html,body{height:100%}
+        body{
+            margin:0;
+            background: linear-gradient(180deg, #f6fbff 0%, #eef7ff 100%);
+            color:#1f2d3d;
+            -webkit-font-smoothing:antialiased;
+            -moz-osx-font-smoothing:grayscale;
+            padding:28px;
+            display:flex;
+            align-items:flex-start;
+            justify-content:center;
+            gap:20px;
+        }
+
+        /* Container */
+        .app {
+            width:100%;
+            max-width:1100px;
+            background:var(--card);
+            border-radius:16px;
+            box-shadow:var(--shadow);
+            overflow:hidden;
+            display:grid;
+            grid-template-columns: 1fr 360px;
+            gap:0;
+            min-height:640px;
+        }
+
+        /* Header */
+        header{
+            grid-column:1/-1;
+            display:flex;
+            align-items:center;
+            justify-content:space-between;
+            padding:20px 28px;
+            border-bottom:1px solid #eef4fb;
+            background:linear-gradient(180deg, rgba(255,255,255,0.7), rgba(255,255,255,0.5));
+            backdrop-filter: blur(6px);
+        }
+        .brand{
+            display:flex;
+            align-items:center;
+            gap:14px;
+        }
+        .logo{
+            width:48px;height:48px;
+            border-radius:10px;
+            background:linear-gradient(135deg,var(--primary), #8ec5ff);
+            display:flex;align-items:center;justify-content:center;color:white;font-weight:700;
+            box-shadow:var(--glass-shadow);
+            transform:translateZ(0);
+        }
+        h1{
+            margin:0;font-size:18px;letter-spacing:0.2px;
+        }
+        .subtitle{font-size:13px;color:var(--muted);margin-top:2px}
+
+        /* Top controls */
+        .controls{display:flex;align-items:center;gap:12px}
+        .search{
+            background:var(--glass);
+            border:1px solid #e6f0fb;
+            padding:8px 12px;border-radius:12px;
+            display:flex;align-items:center;gap:8px;
+            transition:all .18s ease;
+        }
+        .search input{
+            border:0;background:transparent;outline:none;color:var(--muted);
+        }
+        .btn{
+            border:0;padding:9px 14px;border-radius:10px;background:var(--primary);color:white;font-weight:600;
+            cursor:pointer;box-shadow:0 6px 14px rgba(96,165,248,0.18);transition:transform .12s ease,opacity .12s;
+        }
+        .btn.secondary{background:#eef6ff;color:var(--primary);box-shadow:none}
+        .btn:active{transform:translateY(1px)}
+        .btn:hover{opacity:.95}
+
+        /* Main area */
+        .main{
+            padding:22px;
+            overflow:auto;
+        }
+        .top-row{
+            display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;
+        }
+
+        /* Form */
+        .task-form{
+            display:flex;gap:12px;flex-wrap:wrap;background:linear-gradient(180deg, #fff,#fbfeff);
+            padding:12px;border-radius:12px;border:1px solid #f0f6fb;box-shadow:var(--glass-shadow);
+        }
+        .task-form .field{flex:1;min-width:160px;display:flex;flex-direction:column;gap:6px}
+        label{font-size:12px;color:var(--muted)}
+        input[type="text"], textarea, input[type="date"], input[type="time"], input[type="datetime-local"], select{
+            padding:10px;border-radius:10px;border:1px solid #e6f0fb;background:transparent;outline:none;
+            transition:box-shadow .12s, border-color .12s;
+        }
+        textarea{resize:vertical;min-height:56px}
+        input:focus, textarea:focus, select:focus{box-shadow:0 6px 18px rgba(96,165,248,0.08);border-color:var(--primary);}
+
+        .task-controls{display:flex;gap:8px;align-items:center}
+
+        /* Task lists */
+        .lists{display:grid;grid-template-columns:1fr;gap:16px;margin-top:18px}
+        .card{
+            background:var(--card);border-radius:12px;padding:12px;border:1px solid #f2f8ff;
+            box-shadow:var(--glass-shadow);transition:transform .12s ease,box-shadow .12s;
+        }
+        .card:hover{transform:translateY(-4px)}
+        .task-item{
+            display:flex;gap:12px;align-items:flex-start;padding:10px;border-radius:10px;transition:background .12s,opacity .12s;
+        }
+        .task-left{display:flex;flex-direction:column;gap:6px;flex:1}
+        .task-meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+        .title{font-weight:600}
+        .desc{color:var(--muted);font-size:13px}
+        .chip{background:#f0f8ff;padding:6px 8px;border-radius:9px;font-size:12px;color:var(--primary)}
+        .deadline{font-size:13px;color:var(--muted);display:flex;gap:8px;align-items:center}
+        .actions{display:flex;gap:8px;align-items:center}
+        .icon-btn{background:transparent;border:0;padding:6px;border-radius:8px;cursor:pointer;color:var(--muted)}
+        .icon-btn:hover{background:rgba(96,165,248,0.06);color:var(--primary)}
+
+        .completed .title{text-decoration:line-through;color:#94a3b8}
+        .completed{background:linear-gradient(90deg,#ecfdf5,#ffffff)}
+
+        /* Filters & progress */
+        .filters{display:flex;gap:8px;align-items:center}
+        .filter{padding:8px 10px;border-radius:10px;border:1px solid transparent;background:#fbfeff;cursor:pointer;color:var(--muted)}
+        .filter.active{background:linear-gradient(90deg,#e6f4ff,#ffffff);border-color:#d6eefa;color:var(--primary)}
+        .progress{
+            height:10px;border-radius:999px;background:#eef6fb;overflow:hidden;flex:1;display:flex;align-items:center;
+        }
+        .progress > div{height:100%;background:linear-gradient(90deg,var(--primary), #8ec5ff);transition:width .4s ease}
+
+        /* Right column: calendar + timeline + stats */
+        .side{
+            padding:20px;background:linear-gradient(180deg,#fbfeff,#ffffff);
+            border-left:1px solid #eef4fb;
+            display:flex;flex-direction:column;gap:14px;
+        }
+        .mini-cal{
+            display:grid;grid-template-columns:repeat(7,1fr);gap:6px;
+        }
+        .cal-day{
+            padding:8px;border-radius:8px;text-align:center;font-size:12px;color:var(--muted);background:transparent;border:1px solid transparent;cursor:pointer;
+        }
+        .cal-day.today{border-color:var(--primary);color:var(--primary);font-weight:600}
+        .cal-day.has-task{position:relative;}
+        .cal-day .dot{width:6px;height:6px;border-radius:50%;background:var(--accent);position:absolute;right:8px;bottom:6px}
+        .upcoming{display:flex;flex-direction:column;gap:8px;max-height:220px;overflow:auto;padding-right:6px}
+        .up-item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px;border-radius:10px;border:1px solid #f2f8ff;background:#fff}
+        .up-info{display:flex;gap:8px;align-items:center}
+        .date-pill{font-size:12px;padding:6px 8px;border-radius:8px;background:#f0f8ff;color:var(--primary)}
+        .muted{color:var(--muted);font-size:13px}
+
+        /* Footer */
+        footer{grid-column:1/-1;padding:12px 22px;border-top:1px solid #eef4fb;background:transparent;display:flex;justify-content:space-between;align-items:center}
+
+        /* Responsiveness */
+        @media (max-width:980px){
+            .app{grid-template-columns:1fr;min-height:760px}
+            .side{order:2}
+        }
+        @media (max-width:560px){
+            body{padding:14px}
+            .logo{width:40px;height:40px}
+            .task-form{flex-direction:column}
+        }
+    </style>
+</head>
+<body>
+    <div class="app" role="application" aria-label="TaskFlow smart planner">
+        <!-- Header -->
+        <header>
+            <div class="brand">
+                <div class="logo">TF</div>
+                <div>
+                    <h1>TaskFlow</h1>
+                    <div class="subtitle">A smart planner for managing daily goals, deadlines, and progress</div>
+                </div>
+            </div>
+
+            <div class="controls">
+                <div class="search" title="Search tasks">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" style="opacity:.7"><path d="M21 21l-4.35-4.35" stroke="#6B7280" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="11" cy="11" r="6" stroke="#6B7280" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    <input id="search" placeholder="Search title or description" aria-label="Search tasks"/>
+                </div>
+                <button id="addBtn" class="btn" title="Add new task">+ New Task</button>
+            </div>
+        </header>
+
+        <!-- Main column -->
+        <main class="main" id="main">
+            <div class="top-row">
+                <div style="display:flex;flex-direction:column">
+                    <div style="display:flex;align-items:center;gap:12px">
+                        <div class="muted">Tasks</div>
+                        <div class="chip" id="taskCount">0 tasks</div>
+                    </div>
+                    <div class="muted" style="margin-top:6px;">Plan your day with calm focus</div>
+                </div>
+
+                <div style="display:flex;align-items:center;gap:12px;min-width:320px">
+                    <div style="display:flex;gap:10px;align-items:center;width:100%">
+                        <div class="filters" role="tablist" aria-label="Filter tasks">
+                            <button class="filter active" data-filter="all">All</button>
+                            <button class="filter" data-filter="pending">Pending</button>
+                            <button class="filter" data-filter="completed">Completed</button>
+                        </div>
+                        <div class="progress" aria-hidden="true" title="Progress">
+                            <div id="progressBar" style="width:0%"></div>
+                        </div>
+                        <div class="muted" id="progressPct">0%</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Add / Edit form (collapsed by default) -->
+            <div class="card">
+                <form id="taskForm" class="task-form" autocomplete="off" aria-label="Task form">
+                    <input type="hidden" id="taskId"/>
+                    <div class="field" style="flex:2">
+                        <label for="title">Title</label>
+                        <input id="title" type="text" placeholder="e.g., Finish report" required />
+                    </div>
+                    <div class="field" style="flex:3">
+                        <label for="desc">Description</label>
+                        <textarea id="desc" placeholder="Add optional details..."></textarea>
+                    </div>
+                    <div class="field">
+                        <label for="deadlineDate">Deadline date</label>
+                        <input id="deadlineDate" type="date" />
+                    </div>
+                    <div class="field">
+                        <label for="deadlineTime">Deadline time</label>
+                        <input id="deadlineTime" type="time" />
+                    </div>
+                    <div style="display:flex;flex-direction:column;justify-content:space-between">
+                        <div class="task-controls">
+                            <button type="submit" class="btn" id="saveBtn">Add Task</button>
+                            <button type="button" class="btn secondary" id="clearBtn">Clear</button>
+                        </div>
+                        <div class="muted" style="font-size:12px;margin-top:6px">Tip: Use the time and date to prioritize tasks.</div>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Task lists -->
+            <div class="lists" id="lists">
+                <div class="card" id="pendingCard">
+                    <h3 style="margin:0 0 8px 0">Pending</h3>
+                    <div id="pendingList" aria-live="polite"></div>
+                    <div id="emptyPending" class="muted" style="padding:12px">No pending tasks — add something to get started.</div>
+                </div>
+
+                <div class="card" id="completedCard">
+                    <h3 style="margin:0 0 8px 0">Completed</h3>
+                    <div id="completedList" aria-live="polite"></div>
+                    <div id="emptyCompleted" class="muted" style="padding:12px">No completed tasks yet.</div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Right column -->
+        <aside class="side" aria-hidden="false">
+            <div>
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                    <div style="font-weight:600">Calendar</div>
+                    <div class="muted" id="calMonth"></div>
+                </div>
+                <div style="margin-top:10px" id="calendarWrapper">
+                    <div class="mini-cal" id="miniCal" aria-label="Mini calendar"></div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                    <div style="font-weight:600">Upcoming</div>
+                    <div class="muted" id="upcomingCount">0</div>
+                </div>
+                <div class="upcoming" id="upcomingList" aria-live="polite" style="margin-top:10px"></div>
+            </div>
+
+            <div class="card">
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                    <div style="font-weight:600">Quick stats</div>
+                    <div class="muted" id="statsTotal">0</div>
+                </div>
+                <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px">
+                    <div style="display:flex;justify-content:space-between" class="muted"><span>Completed</span><span id="statsCompleted">0</span></div>
+                    <div style="display:flex;justify-content:space-between" class="muted"><span>Pending</span><span id="statsPending">0</span></div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Footer -->
+        <footer>
+            <div class="muted">TaskFlow • Simple, calm, productive</div>
+            <div class="muted">Local storage • No account required</div>
+        </footer>
+    </div>
+
+    <script>
+        // ============================
+        // TaskFlow - Main JavaScript
+        // ============================
+        // Data model: tasks stored as array of objects:
+        // { id, title, desc, due (ISO string or null), completed (bool), createdAt }
+        // Persistence: localStorage key 'taskflow_tasks'
+        // Provides: add, edit, delete, toggle complete, filters, search, calendar marks, upcoming timeline, progress
+
+        // --- Utilities ---
+        const storageKey = 'taskflow_tasks_v1';
+        const el = selector => document.querySelector(selector);
+        const elAll = selector => Array.from(document.querySelectorAll(selector));
+
+        function uid() { return 't_' + Date.now() + '_' + Math.floor(Math.random()*10000); }
+
+        function loadTasks() {
+            try {
+                const raw = localStorage.getItem(storageKey);
+                return raw ? JSON.parse(raw) : [];
+            } catch (e) {
+                console.error('Failed to parse tasks', e);
+                return [];
+            }
+        }
+        function saveTasks(tasks) {
+            localStorage.setItem(storageKey, JSON.stringify(tasks));
+        }
+
+        function formatDateTime(iso) {
+            if(!iso) return 'No deadline';
+            const d = new Date(iso);
+            if (isNaN(d)) return 'Invalid date';
+            const opts = {month:'short', day:'numeric'};
+            const day = d.toLocaleDateString(undefined, opts);
+            const time = d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+            return `${day} • ${time}`;
+        }
+
+        // --- Application State ---
+        let tasks = loadTasks();
+        let currentFilter = 'all';
+        let searchQuery = '';
+
+        // --- DOM references ---
+        const pendingList = el('#pendingList');
+        const completedList = el('#completedList');
+        const emptyPending = el('#emptyPending');
+        const emptyCompleted = el('#emptyCompleted');
+        const taskForm = el('#taskForm');
+        const titleInput = el('#title');
+        const descInput = el('#desc');
+        const dateInput = el('#deadlineDate');
+        const timeInput = el('#deadlineTime');
+        const taskIdInput = el('#taskId');
+        const saveBtn = el('#saveBtn');
+        const clearBtn = el('#clearBtn');
+        const addBtn = el('#addBtn');
+        const searchInput = el('#search');
+        const filterBtns = elAll('.filter');
+        const progressBar = el('#progressBar');
+        const progressPct = el('#progressPct');
+        const taskCount = el('#taskCount');
+        const miniCal = el('#miniCal');
+        const calMonth = el('#calMonth');
+        const upcomingList = el('#upcomingList');
+        const upcomingCount = el('#upcomingCount');
+        const statsTotal = el('#statsTotal');
+        const statsCompleted = el('#statsCompleted');
+        const statsPending = el('#statsPending');
+
+        // --- Rendering ---
+        function render() {
+            // Apply filter + search
+            const filtered = tasks.filter(t => {
+                if (currentFilter === 'completed' && !t.completed) return false;
+                if (currentFilter === 'pending' && t.completed) return false;
+                const q = searchQuery.trim().toLowerCase();
+                if (q) {
+                    return (t.title + ' ' + (t.desc||'')).toLowerCase().includes(q);
+                }
+                return true;
+            });
+
+            // Separate lists
+            const pending = filtered.filter(t => !t.completed).sort((a,b)=> (a.due||'').localeCompare(b.due||'') || a.createdAt - b.createdAt);
+            const completed = filtered.filter(t => t.completed).sort((a,b)=> b.completedAt - a.completedAt);
+
+            // Render pending
+            pendingList.innerHTML = '';
+            if (pending.length === 0) {
+                emptyPending.style.display = 'block';
+            } else {
+                emptyPending.style.display = 'none';
+            }
+            pending.forEach(t => {
+                const node = renderTaskItem(t);
+                pendingList.appendChild(node);
+            });
+
+            // Render completed
+            completedList.innerHTML = '';
+            if (completed.length === 0) {
+                emptyCompleted.style.display = 'block';
+            } else {
+                emptyCompleted.style.display = 'none';
+            }
+            completed.forEach(t => {
+                const node = renderTaskItem(t);
+                node.classList.add('completed');
+                completedList.appendChild(node);
+            });
+
+            // Progress & stats
+            const total = tasks.length;
+            const done = tasks.filter(t => t.completed).length;
+            const pct = total === 0 ? 0 : Math.round((done / total) * 100);
+            progressBar.style.width = pct + '%';
+            progressPct.textContent = pct + '%';
+            taskCount.textContent = `${total} ${total===1?'task':'tasks'}`;
+            statsTotal.textContent = total;
+            statsCompleted.textContent = done;
+            statsPending.textContent = total - done;
+
+            // Calendar & upcoming
+            renderMiniCalendar();
+            renderUpcoming();
+
+            // Save
+            saveTasks(tasks);
+        }
+
+        function renderTaskItem(t) {
+            const item = document.createElement('div');
+            item.className = 'task-item';
+            item.dataset.id = t.id;
+
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.checked = !!t.completed;
+            checkbox.style.width='18px';checkbox.style.height='18px';
+            checkbox.title = 'Mark as completed';
+            checkbox.addEventListener('change', () => {
+                toggleComplete(t.id, checkbox.checked);
+            });
+
+            const left = document.createElement('div');
+            left.className = 'task-left';
+
+            const title = document.createElement('div');
+            title.className = 'title';
+            title.textContent = t.title;
+
+            const desc = document.createElement('div');
+            desc.className = 'desc';
+            desc.textContent = t.desc || '';
+
+            const meta = document.createElement('div');
+            meta.className = 'task-meta';
+
+            const deadline = document.createElement('div');
+            deadline.className = 'deadline';
+            deadline.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" style="opacity:.7"><path d="M8 7V3M16 7V3M3 11h18M5 21h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2z" stroke="#6B7280" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg> ${t.due ? formatDateTime(t.due) : 'No deadline'}`;
+
+            meta.appendChild(deadline);
+
+            left.appendChild(title);
+            if(t.desc) left.appendChild(desc);
+            left.appendChild(meta);
+
+            const actions = document.createElement('div');
+            actions.className = 'actions';
+
+            const editBtn = document.createElement('button');
+            editBtn.className = 'icon-btn';
+            editBtn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M3 21l3-1 11-11 1-3-3 1-11 11-1 3z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
+            editBtn.title = 'Edit task';
+            editBtn.addEventListener('click', () => openEdit(t.id));
+
+            const delBtn = document.createElement('button');
+            delBtn.className = 'icon-btn';
+            delBtn.style.color = 'var(--danger)';
+            delBtn.title = 'Delete task';
+            delBtn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M3 6h18M8 6v12a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V6M10 6V4a2 2 0 0 1 2-2h0a2 2 0 0 1 2 2v2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+            delBtn.addEventListener('click', () => {
+                if (confirm('Delete this task?')) deleteTask(t.id);
+            });
+
+            actions.appendChild(editBtn);
+            actions.appendChild(delBtn);
+
+            item.appendChild(checkbox);
+            item.appendChild(left);
+            item.appendChild(actions);
+
+            return item;
+        }
+
+        // --- Task operations ---
+        function addTask(data) {
+            const now = Date.now();
+            const t = {
+                id: uid(),
+                title: data.title,
+                desc: data.desc || '',
+                due: data.due || null,
+                completed: false,
+                createdAt: now
+            };
+            tasks.push(t);
+            render();
+        }
+
+        function updateTask(id, updates) {
+            const idx = tasks.findIndex(t => t.id === id);
+            if (idx === -1) return;
+            tasks[idx] = {...tasks[idx], ...updates};
+            render();
+        }
+
+        function deleteTask(id) {
+            tasks = tasks.filter(t => t.id !== id);
+            render();
+        }
+
+        function toggleComplete(id, completed) {
+            updateTask(id, {
+                completed,
+                completedAt: completed ? Date.now() : null
+            });
+        }
+
+        // --- Edit flow ---
+        function openEdit(id) {
+            const t = tasks.find(x => x.id === id);
+            if (!t) return;
+            taskIdInput.value = t.id;
+            titleInput.value = t.title;
+            descInput.value = t.desc || '';
+            if (t.due) {
+                const d = new Date(t.due);
+                // date input wants yyyy-mm-dd, time input hh:mm
+                dateInput.value = d.toISOString().slice(0,10);
+                timeInput.value = d.toTimeString().slice(0,5);
+            } else {
+                dateInput.value = '';
+                timeInput.value = '';
+            }
+            saveBtn.textContent = 'Save';
+            titleInput.focus();
+        }
+
+        // --- Form handling ---
+        taskForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const title = titleInput.value.trim();
+            if (!title) {
+                alert('Please add a title for the task.');
+                return;
+            }
+            const desc = descInput.value.trim();
+            const date = dateInput.value;
+            const time = timeInput.value;
+            let due = null;
+            if (date) {
+                if (time) due = new Date(date + 'T' + time).toISOString();
+                else {
+                    // set to end of day if no time
+                    const d = new Date(date);
+                    d.setHours(23,59,59,0);
+                    due = d.toISOString();
+                }
+            }
+
+            const existingId = taskIdInput.value;
+            if (existingId) {
+                updateTask(existingId, { title, desc, due });
+                taskIdInput.value = '';
+                saveBtn.textContent = 'Add Task';
+            } else {
+                addTask({ title, desc, due });
+            }
+
+            taskForm.reset();
+        });
+
+        clearBtn.addEventListener('click', () => {
+            taskForm.reset();
+            taskIdInput.value = '';
+            saveBtn.textContent = 'Add Task';
+        });
+
+        addBtn.addEventListener('click', () => {
+            // Focus the title input to encourage quick add
+            titleInput.focus();
+            window.scrollTo({top:0,behavior:'smooth'});
+        });
+
+        // --- Filters & search ---
+        filterBtns.forEach(b => b.addEventListener('click', () => {
+            filterBtns.forEach(x=>x.classList.remove('active'));
+            b.classList.add('active');
+            currentFilter = b.dataset.filter;
+            render();
+        }));
+
+        searchInput.addEventListener('input', (e) => {
+            searchQuery = e.target.value;
+            render();
+        });
+
+        // --- Calendar & upcoming ---
+        function getMonthDays(year, month) {
+            // returns array of Date objects for days of month (1..n)
+            const first = new Date(year, month, 1);
+            const days = new Date(year, month+1, 0).getDate();
+            const arr = [];
+            for (let i=1;i<=days;i++) arr.push(new Date(year, month, i));
+            return arr;
+        }
+
+        function renderMiniCalendar() {
+            const now = new Date();
+
+            // Rename visible app name to Juz40CommunityPlanner
+            const APP_NAME = 'Juz40CommunityPlanner';
+            document.title = document.title.replace('Juz40CommunityPlanner', APP_NAME);
+
+            const appEl = document.querySelector('.app');
+            if (appEl) appEl.setAttribute('aria-label', `${APP_NAME} smart planner`);
+
+            const logo = document.querySelector('.logo');
+            if (logo) logo.textContent = 'JCP'; // Juz40 Community Planner initials
+
+            const h1 = document.querySelector('h1');
+            if (h1) h1.textContent = APP_NAME;
+
+            const subtitle = document.querySelector('.subtitle');
+            if (subtitle) subtitle.textContent = 'A smart planner for managing daily goals, deadlines, and progress';
+
+            const footerMutes = document.querySelectorAll('footer .muted');
+            if (footerMutes.length) footerMutes[0].textContent = `${APP_NAME} • Simple, calm, productive`;
+
+            // Expose under new global name for backward compatibility
+            window.Juz40CommunityPlanner = window.TaskFlow || {
+                get tasks(){ return typeof tasks !== 'undefined' ? tasks : []; },
+                addTask: (t)=>{ if (typeof addTask === 'function') addTask(t); },
+                render: typeof render === 'function' ? render : ()=>{}
+            };
+            const year = now.getFullYear();
+            const month = now.getMonth();
+            calMonth.textContent = now.toLocaleString(undefined, {month:'long', year:'numeric'});
+
+            const days = getMonthDays(year, month);
+            miniCal.innerHTML = '';
+            // Add blank cells to align weekday start
+            const startWeekday = new Date(year, month, 1).getDay(); // 0..6 Sun..Sat
+            // Convert so Monday=0... but we'll keep Sun first
+            for (let i=0;i<startWeekday;i++){
+                const blank = document.createElement('div');
+                blank.className='cal-day';
+                miniCal.appendChild(blank);
+            }
+
+            // Map tasks by day key
+            const map = {};
+            tasks.forEach(t => {
+                if (!t.due) return;
+                const d = new Date(t.due);
+                if (d.getFullYear() === year && d.getMonth() === month) {
+                    const key = String(d.getDate());
+                    map[key] = (map[key] || 0) + 1;
+                }
+            });
+
+            days.forEach(d => {
+                const elDay = document.createElement('div');
+                elDay.className = 'cal-day';
+                const isToday = (d.toDateString() === new Date().toDateString());
+                if (isToday) elDay.classList.add('today');
+                elDay.textContent = d.getDate();
+                const key = String(d.getDate());
+                if (map[key]) {
+                    elDay.classList.add('has-task');
+                    const dot = document.createElement('div');
+                    dot.className = 'dot';
+                    elDay.appendChild(dot);
+                }
+                elDay.addEventListener('click', () => {
+                    // Filter to that date
+                    const selectedDate = d.toISOString().slice(0,10);
+                    searchInput.value = '';
+                    searchQuery = '';
+                    currentFilter = 'all';
+                    filterBtns.forEach(x=>x.classList.remove('active'));
+                    filterBtns[0].classList.add('active');
+                    // Show only tasks where due date matches selectedDate
+                    const filtered = tasks.filter(t => {
+                        if (!t.due) return false;
+                        return t.due.slice(0,10) === selectedDate;
+                    });
+                    // Quick render of a modal-like list: we'll highlight only by temporarily setting searchQuery to the date string in a special field
+                    // For simplicity, we'll set a one-time custom filter
+                    showDayFilter(selectedDate);
+                });
+                miniCal.appendChild(elDay);
+            });
+        }
+
+        // Show tasks for a specific day by temporarily filtering the view
+        function showDayFilter(isoDate) {
+            // Save current state
+            const prevFilter = currentFilter;
+            const prevSearch = searchQuery;
+            currentFilter = 'all';
+            searchInput.value = '';
+            searchQuery = '';
+            // Custom render for day
+            const pending = tasks.filter(t => (!t.completed) && t.due && t.due.slice(0,10) === isoDate);
+            const completed = tasks.filter(t => (t.completed) && t.due && t.due.slice(0,10) === isoDate);
+            pendingList.innerHTML = '';
+            completedList.innerHTML = '';
+            emptyPending.style.display = pending.length ? 'none' : 'block';
+            emptyCompleted.style.display = completed.length ? 'none' : 'block';
+            pending.forEach(t => pendingList.appendChild(renderTaskItem(t)));
+            completed.forEach(t => completedList.appendChild(renderTaskItem(t)));
+            // Restore state after a short info flash or if user searches again; here we add a small header message
+            alert('Showing tasks for ' + new Date(isoDate).toLocaleDateString());
+            // Restore global view
+            currentFilter = prevFilter;
+            searchQuery = prevSearch;
+            searchInput.value = prevSearch;
+            render();
+        }
+
+        function renderUpcoming() {
+            // Show next 7 upcoming tasks sorted by due date
+            const upcoming = tasks.filter(t => t.due && !t.completed).sort((a,b)=> new Date(a.due) - new Date(b.due)).slice(0,7);
+            upcomingList.innerHTML = '';
+            upcomingCount.textContent = upcoming.length;
+            upcoming.forEach(t => {
+                const item = document.createElement('div');
+                item.className = 'up-item';
+                const info = document.createElement('div');
+                info.className = 'up-info';
+                const pill = document.createElement('div');
+                pill.className = 'date-pill';
+                const d = new Date(t.due);
+                pill.textContent = d.toLocaleDateString(undefined, {month:'short',day:'numeric'});
+                const ttl = document.createElement('div');
+                ttl.style.fontWeight = 600;
+                ttl.textContent = t.title;
+                info.appendChild(pill);
+                info.appendChild(ttl);
+
+                const right = document.createElement('div');
+                right.style.textAlign='right';
+                const time = document.createElement('div');
+                time.className='muted';
+                time.textContent = d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+                const daysLeft = Math.ceil((d - new Date()) / (1000*60*60*24));
+                const label = document.createElement('div');
+                label.style.fontSize='12px';
+                label.style.color = daysLeft < 0 ? 'var(--danger)' : 'var(--muted)';
+                label.textContent = daysLeft < 0 ? 'overdue' : (daysLeft === 0 ? 'due today' : `${daysLeft}d`);
+                right.appendChild(time);
+                right.appendChild(label);
+
+                item.appendChild(info);
+                item.appendChild(right);
+                upcomingList.appendChild(item);
+            });
+        }
+
+        // --- Initialize & sample data if none (lightly) ---
+        function seedIfEmpty() {
+            if (tasks.length === 0) {
+                // Add a couple of friendly example tasks (keeps app informative)
+                tasks.push({
+                    id: uid(),
+                    title: 'Plan tomorrow’s priorities',
+                    desc: 'Quickly pick top 3 tasks for tomorrow.',
+                    due: new Date(Date.now() + 1000*60*60*24).toISOString(),
+                    completed: false,
+                    createdAt: Date.now()
+                });
+                tasks.push({
+                    id: uid(),
+                    title: 'Send project update',
+                    desc: 'Share progress and blockers with the team.',
+                    due: new Date(Date.now() + 1000*60*60*3).toISOString(),
+                    completed: false,
+                    createdAt: Date.now()
+                });
+                saveTasks(tasks);
+            }
+        }
+
+        // --- Helpers for keyboard convenience ---
+        document.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+                e.preventDefault();
+                titleInput.focus();
+            }
+        });
+
+        // --- Start app ---
+        seedIfEmpty();
+        render();
+
+        // Expose some helpers to window for debug (optional)
+        window.TaskFlow = {
+            get tasks(){ return tasks },
+            addTask: (t)=>{ addTask(t); },
+            render
+        };
+    </script>
+</body>
+</html>
